@@ -2,7 +2,11 @@
 const categories = ['에이스','듀스','트리플','포','파이브','식스','초이스','포카드','풀하우스','스몰 스트레이트','라지 스트레이트','얏지'];
 const faces = ['⚀','⚁','⚂','⚃','⚄','⚅'];
 const key = 'three-player-yatzy-v1';
-const blank = () => ({turn:0, rolls:0, dice:[1,2,3,4,5], held:[false,false,false,false,false], cards:[[],[],[]]});
+const newBattle = turn => ({
+  start: Math.ceil(turn / 3) * 3, pot:12, marks:[], awards:[0,0,0],
+  doubled:[false,false,false], last:''
+});
+const blank = () => ({turn:0, rolls:0, dice:[1,2,3,4,5], held:[false,false,false,false,false], cards:[[],[],[]], battle:newBattle(0)});
 let game = blank();
 let muted = false;
 try {
@@ -10,6 +14,7 @@ try {
   if (saved?.cards?.length === 3) game = saved;
   muted = localStorage.getItem(key + '-mute') === 'true';
 } catch {}
+game.battle ??= newBattle(game.turn);
 const el = id => document.getElementById(id);
 const diceBox = el('dice');
 const rollButton = el('roll');
@@ -17,6 +22,69 @@ const dialog = el('confirm');
 let pending;
 let timer;
 let audio;
+
+const arena = document.createElement('section');
+arena.className = 'arena';
+arena.innerHTML = '<div class="arena-head"><strong id="mission"></strong><b id="pot"></b></div><div id="marks"></div><div id="target" aria-live="polite"></div><button id="double">판돈 2배</button><div id="last" role="status"></div>';
+el('turn').after(arena);
+const missions = [
+  ['큰 눈 대결', dice => dice.reduce((a,b) => a+b, 0), '다섯 눈의 합'],
+  ['홀수 사냥', dice => dice.reduce((a,b) => a+(b%2 ? b : 0), 0), '홀수 눈의 합'],
+  ['작은 눈 대결', dice => dice.reduce((a,b) => a+7-b, 0), '눈마다 7에서 빼서 합산'],
+  ['짝수 사냥', dice => dice.reduce((a,b) => a+(b%2 ? 0 : b), 0), '짝수 눈의 합']
+];
+function mission() {
+  return missions[Math.floor(game.turn / 3) % missions.length];
+}
+function settleBattle() {
+  const battle = game.battle;
+  if (game.turn < battle.start) return;
+  const player = game.turn % 3;
+  battle.marks[player] = mission()[1](game.dice);
+  if (player !== 2) return;
+  const high = Math.max(...battle.marks);
+  const leaders = [0,1,2].filter(i => battle.marks[i] === high);
+  const finalRound = game.turn === categories.length * 3 - 1;
+  if (leaders.length === 1 || finalRound) {
+    const award = battle.pot / leaders.length;
+    leaders.forEach(i => battle.awards[i] += award);
+    battle.last = '🏆 ' + leaders.map(i => (i+1)+'P').join(' · ') + (leaders.length > 1 ? ' 각 ' : ' ') + '+' + award + '점 획득!';
+    battle.pot = 12;
+  } else {
+    battle.last = '🔥 공동 선두! ' + battle.pot + '점 이월';
+    battle.pot += 12;
+  }
+  battle.marks = [];
+}
+function renderBattle(done, player) {
+  const battle = game.battle;
+  arena.hidden = done && !battle.last;
+  const waiting = game.turn < battle.start;
+  const [title, measure, rule] = mission();
+  el('mission').textContent = done ? '마지막 대결' : waiting ? '다음 라운드부터 대결 시작' : title;
+  el('pot').textContent = done || waiting ? '' : '🏆 ' + battle.pot + '점';
+  el('last').textContent = battle.last;
+  el('marks').hidden = el('target').hidden = waiting || done;
+  const boost = el('double');
+  boost.hidden = waiting || done || game.rolls > 0 || battle.doubled[player];
+  boost.textContent = '🔥 판돈 2배 · 인당 한 판에 1회';
+  if (waiting || done) return;
+  const live = game.rolls ? measure(game.dice) : null;
+  el('marks').textContent = [0,1,2].map(i => (i+1)+'P  '+(battle.marks[i] ?? (i === player ? live : null) ?? '—')).join('　│　');
+  const leader = Math.max(...battle.marks);
+  const target = !battle.marks.length ? '단독 1위가 상금 획득' : live > leader ? '현재 단독 선두!' : live !== null && live === leader ? '현재 공동 선두!' : (leader+1)+'점이면 역전';
+  el('target').textContent = rule + ' · ' + target;
+}
+el('double').addEventListener('click', () => {
+  const battle = game.battle;
+  const player = game.turn % 3;
+  if (game.rolls || battle.doubled[player] || game.turn < battle.start || game.turn >= categories.length * 3) return;
+  battle.doubled[player] = true;
+  battle.pot *= 2;
+  sound([[220,0,.12],[440,.08,.15],[880,.16,.26]]);
+  save();
+  render();
+});
 
 function save() {
   try { localStorage.setItem(key, JSON.stringify(game)); } catch {}
@@ -62,7 +130,12 @@ function sound(notes) {
 function render() {
   const done = game.turn >= categories.length * 3;
   const player = game.turn % 3;
-  const sums = game.cards.map(totals);
+  const sums = game.cards.map((card, i) => {
+    const sum = totals(card);
+    sum.total += game.battle.awards[i];
+    return sum;
+  });
+  renderBattle(done, player);
   const scores = values(game.dice);
   const best = Math.max(...sums.map(s => s.total));
   const winners = sums.flatMap((s, i) => s.total === best ? [i + 1 + 'P'] : []);
@@ -86,7 +159,8 @@ function render() {
       : score ?? '·') + '</td>';
   }).join('') + '</tr>').join('') +
   '<tr class="summary"><th scope="row">상단 / 63</th>' + sums.map(s => '<td>' + s.upper + '</td>').join('') + '</tr>' +
-  '<tr class="summary"><th scope="row">보너스</th>' + sums.map(s => '<td>' + s.bonus + '</td>').join('') + '</tr>';
+  '<tr class="summary"><th scope="row">보너스</th>' + sums.map(s => '<td>' + s.bonus + '</td>').join('') + '</tr>' +
+  '<tr class="summary"><th scope="row">대결 상금</th>' + game.battle.awards.map(n => '<td>' + n + '</td>').join('') + '</tr>';
   el('sound').textContent = muted ? '🔇' : '🔊';
   el('sound').setAttribute('aria-pressed', !muted);
 }
@@ -130,11 +204,12 @@ el('scores').addEventListener('click', event => {
   const index = Number(button.dataset.score);
   const points = values(game.dice)[index];
   const record = () => {
+    settleBattle();
     game.cards[game.turn % 3][index] = points;
     game.turn++;
     game.rolls = 0;
     game.held.fill(false);
-    sound(game.turn === categories.length * 3 ? [[523,0,.2],[659,.12,.2],[784,.24,.2],[1047,.36,.4]] : [[440,0,.12],[660,.08,.18]]);
+    sound(game.turn % 3 === 0 ? [[523,0,.2],[659,.12,.2],[784,.24,.2],[1047,.36,.4]] : [[440,0,.12],[660,.08,.18]]);
     save();
     render();
   };

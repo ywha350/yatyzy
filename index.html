@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#141329"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="style.css"><title>3인 얏지</title></head>
+<body><header><strong>🎲 3인 얏지</strong><div><button id="sound" aria-label="효과음">🔊</button> <button id="reset">새 게임</button></div></header>
+<main><section class="play"><div id="players"></div><h1 id="turn"></h1><div id="dice" aria-label="주사위"></div><button id="roll"></button><p id="hint" aria-live="polite"></p></section>
+<section class="sheet"><table><thead><tr><th scope="col">점수표</th><th scope="col">1P</th><th scope="col">2P</th><th scope="col">3P</th></tr></thead><tbody id="scores"></tbody></table></section></main>
+<dialog id="confirm"><form method="dialog"><h2 id="choice"></h2><button value="cancel" autofocus>취소</button> <button value="yes" class="accent">확정</button></form></dialog>
+<script src="game.js"></script></body></html>
